@@ -1,0 +1,2120 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#11161d" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<link rel="manifest" href="./manifest.json" />
+<title>Steel 3D — Çelik Konstrüksiyon Montaj &amp; Cıvata Görüntüleyici</title>
+<meta property="og:title" content="Steel 3D — Çelik Konstrüksiyon Montaj &amp; Cıvata Görüntüleyici" />
+<meta property="og:description" content="İnteraktif 3D çelik konstrüksiyon montaj, kaynaklı assembly ve cıvata görüntüleyici." />
+<style>
+  :root {
+    --bg: #0f141b;
+    --panel: rgba(16, 22, 30, 0.88);
+    --panel-solid: #141b25;
+    --border: rgba(255, 255, 255, 0.11);
+    --text: #eef2f7;
+    --muted: #98a6b8;
+    --accent: #38bdf8;
+    --accent-soft: rgba(56, 189, 248, 0.16);
+    --amber: #f59e0b;
+    --amber-soft: rgba(245, 158, 11, 0.18);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%; height: 100dvh; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    touch-action: none;
+  }
+  #canvas-wrap { position: fixed; inset: 0; width: 100vw; height: 100dvh; z-index: 1; }
+  canvas { display: block; width: 100%; height: 100%; }
+
+  /* Zen / Mobile Fullscreen mode */
+  body.zen-fullscreen .topbar,
+  body.zen-fullscreen .drawer,
+  body.zen-fullscreen .inspector,
+  body.zen-fullscreen .hint-bar { display: none !important; }
+  #zen-exit {
+    position: fixed; top: max(12px, env(safe-area-inset-top)); right: 12px; z-index: 60;
+    display: none; align-items: center; gap: 6px;
+    background: rgba(15, 21, 29, 0.72); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    color: var(--text); border: 1px solid rgba(255,255,255,0.18); border-radius: 999px;
+    padding: 7px 12px; font-size: 12px; font-weight: 700; cursor: pointer;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.4);
+  }
+  body.zen-fullscreen #zen-exit { display: inline-flex; }
+
+  /* Minimal Floating Move Handle & Mount Pill over 3D Part */
+  #part-float-ui {
+    position: fixed; left: 0; top: 0; z-index: 24;
+    transform: translate(-50%, -50%);
+    display: none; flex-direction: column; align-items: center; gap: 7px;
+    pointer-events: none; user-select: none; -webkit-user-select: none;
+  }
+  #part-float-ui.visible { display: flex; }
+  .float-handle {
+    pointer-events: auto;
+    width: 46px; height: 46px; border-radius: 50%;
+    background: rgba(15, 22, 32, 0.82); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    border: 1.5px solid rgba(255, 255, 255, 0.38);
+    color: #ffffff; cursor: grab; touch-action: none;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48), 0 0 0 4px rgba(56, 189, 248, 0.16);
+    transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+  }
+  .float-handle:hover { border-color: var(--accent); transform: scale(1.06); }
+  .float-handle.dragging { cursor: grabbing; background: rgba(56, 189, 248, 0.28); border-color: var(--accent); transform: scale(1.1); }
+  .float-dist {
+    font-size: 10.5px; font-weight: 700; color: #e0f2fe;
+    background: rgba(15, 22, 32, 0.82); border: 1px solid rgba(56, 189, 248, 0.35);
+    padding: 2px 8px; border-radius: 999px; white-space: nowrap; display: none;
+  }
+  .float-dist.visible { display: inline-block; }
+  .float-mount-btn {
+    pointer-events: auto;
+    appearance: none; border: 1px solid rgba(52, 211, 153, 0.55);
+    background: rgba(16, 42, 36, 0.88); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    color: #a7f3d0; border-radius: 999px; padding: 6px 13px;
+    font-size: 12px; font-weight: 700; cursor: pointer;
+    display: none; align-items: center; gap: 5px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+    transition: transform 0.14s ease, background 0.14s ease;
+  }
+  .float-mount-btn.visible { display: inline-flex; }
+  .float-mount-btn:hover { background: rgba(16, 185, 129, 0.32); transform: scale(1.04); }
+
+  /* Live Slide & Silicone Assembly Banner */
+  #seq-banner {
+    position: fixed; top: 68px; left: 50%; transform: translateX(-50%); z-index: 26;
+    display: none; align-items: center; gap: 10px;
+    background: rgba(12, 24, 34, 0.90); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(56, 189, 248, 0.45); border-radius: 999px;
+    padding: 7px 15px; font-size: 12px; font-weight: 700; color: #e0f2fe;
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45); white-space: nowrap; max-width: 92vw;
+  }
+  #seq-banner.visible { display: inline-flex; }
+  .seq-dot {
+    width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0;
+    background: #34d399; box-shadow: 0 0 10px #34d399;
+  }
+  .seq-dot.silicone { background: #38bdf8; box-shadow: 0 0 12px #38bdf8; }
+
+  .topbar {
+    position: fixed; top: 12px; left: 12px; right: 12px; z-index: 20;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    pointer-events: none;
+  }
+  .brand-card {
+    pointer-events: auto;
+    display: flex; align-items: center; gap: 10px;
+    background: var(--panel); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    border: 1px solid var(--border); border-radius: 14px;
+    padding: 9px 14px; max-width: min(440px, 72vw);
+    box-shadow: 0 8px 28px rgba(0,0,0,0.35);
+  }
+  .brand-dot {
+    width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0;
+    background: var(--accent); box-shadow: 0 0 12px var(--accent);
+  }
+  .brand-title { font-size: 14px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .brand-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .top-actions { pointer-events: auto; display: flex; align-items: center; gap: 6px; }
+  .pill-btn {
+    appearance: none; border: 1px solid var(--border); background: var(--panel);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    color: var(--text); border-radius: 12px; padding: 9px 12px;
+    font-size: 12.5px; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px;
+    transition: all 0.16s ease; box-shadow: 0 6px 20px rgba(0,0,0,0.28);
+  }
+  .pill-btn:hover { border-color: rgba(255,255,255,0.28); background: rgba(28, 37, 50, 0.92); }
+  .pill-btn.active { background: var(--accent-soft); border-color: var(--accent); color: #e0f2fe; }
+  .pill-btn.amber.active { background: var(--amber-soft); border-color: var(--amber); color: #fef3c7; }
+
+  .drawer {
+    position: fixed; top: 64px; right: 12px; z-index: 20;
+    width: 276px; max-height: calc(100dvh - 80px); overflow-y: auto;
+    background: var(--panel); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--border); border-radius: 16px;
+    padding: 12px; box-shadow: 0 14px 40px rgba(0,0,0,0.45);
+    transition: transform 0.22s ease, opacity 0.22s ease;
+  }
+  .drawer.collapsed { transform: translateX(320px); opacity: 0; pointer-events: none; }
+  .tab-bar {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+    background: rgba(0,0,0,0.28); padding: 4px; border-radius: 11px; margin-bottom: 12px;
+  }
+  .tab-btn {
+    appearance: none; border: none; background: transparent; color: var(--muted);
+    border-radius: 8px; padding: 7px 4px; font-size: 11.5px; font-weight: 700;
+    cursor: pointer; transition: all 0.15s ease;
+  }
+  .tab-btn.active { background: rgba(255,255,255,0.12); color: #ffffff; }
+  .tab-pane { display: none; flex-direction: column; gap: 10px; }
+  .tab-pane.active { display: flex; }
+  .sec-title {
+    font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--muted); margin: 2px 0 4px;
+  }
+  .btn-stack { display: flex; flex-direction: column; gap: 7px; }
+  .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .btn-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+  .ctrl-btn {
+    appearance: none; border: 1px solid var(--border); background: rgba(255,255,255,0.04);
+    color: var(--text); border-radius: 10px; padding: 9px 10px;
+    font-size: 12px; font-weight: 600; cursor: pointer; text-align: center;
+    transition: all 0.15s ease;
+  }
+  .ctrl-btn:hover { background: rgba(255,255,255,0.10); }
+  .ctrl-btn.active { background: var(--accent-soft); border-color: var(--accent); color: #e0f2fe; }
+  .ctrl-btn.primary { background: rgba(16, 185, 129, 0.18); border-color: rgba(52, 211, 153, 0.5); color: #d1fae5; }
+  .ctrl-btn.primary:hover { background: rgba(16, 185, 129, 0.28); }
+  .ctrl-btn.amber.active { background: var(--amber-soft); border-color: var(--amber); color: #fef3c7; }
+  .toggle-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,0.035);
+    border: 1px solid var(--border); font-size: 12.2px; font-weight: 600; cursor: pointer;
+    user-select: none;
+  }
+  .toggle-row:hover { background: rgba(255,255,255,0.07); }
+  .toggle-pill {
+    width: 34px; height: 19px; border-radius: 999px; background: rgba(255,255,255,0.18);
+    position: relative; transition: background 0.16s ease; flex-shrink: 0;
+  }
+  .toggle-pill::after {
+    content: ''; position: absolute; top: 2.5px; left: 2.5px; width: 14px; height: 14px;
+    border-radius: 50%; background: #ffffff; transition: transform 0.16s ease;
+  }
+  .toggle-row.on .toggle-pill { background: var(--accent); }
+  .toggle-row.on .toggle-pill::after { transform: translateX(15px); }
+  .brand-card { cursor: pointer; }
+  .brand-card:hover { border-color: rgba(255,255,255,0.24); }
+
+  .slider-row { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
+  .slider-row input[type=range] { flex: 1; accent-color: var(--accent); height: 6px; cursor: pointer; }
+  .slider-val { font-size: 12px; font-weight: 700; min-width: 38px; text-align: right; color: var(--accent); }
+
+  .search-input {
+    width: 100%; padding: 8px 11px; border-radius: 10px;
+    border: 1px solid var(--border); background: rgba(0,0,0,0.28);
+    color: var(--text); font-size: 12.5px; outline: none;
+  }
+  .search-input:focus { border-color: var(--accent); }
+  .search-results { margin-top: 6px; max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+  .search-item {
+    padding: 6px 9px; border-radius: 8px; background: rgba(255,255,255,0.04);
+    font-size: 11.5px; cursor: pointer; display: flex; justify-content: space-between; gap: 6px;
+  }
+  .search-item:hover { background: var(--accent-soft); }
+  .tag-bolt { color: var(--amber); font-weight: 700; font-size: 10.5px; }
+  .tag-asm { color: var(--accent); font-weight: 700; font-size: 10.5px; }
+
+  .inspector {
+    position: fixed; left: 12px; bottom: 12px; z-index: 25;
+    width: min(370px, calc(100vw - 24px));
+    background: var(--panel); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    border: 1px solid var(--border); border-radius: 16px;
+    padding: 14px 16px; box-shadow: 0 16px 42px rgba(0,0,0,0.55);
+    display: none;
+  }
+  .inspector.open { display: block; animation: slideUp 0.18s ease; }
+  @keyframes slideUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+  .insp-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .insp-badge {
+    display: inline-block; font-size: 10px; font-weight: 800; letter-spacing: 0.06em;
+    padding: 3px 8px; border-radius: 999px; margin-bottom: 5px;
+    background: var(--accent-soft); color: var(--accent);
+  }
+  .insp-badge.bolt { background: var(--amber-soft); color: var(--amber); }
+  .insp-badge.roof { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
+  .insp-title { font-size: 15.5px; font-weight: 800; line-height: 1.25; }
+  .insp-role { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .insp-close {
+    border: none; background: rgba(255,255,255,0.08); color: var(--text);
+    width: 28px; height: 28px; border-radius: 8px; cursor: pointer; font-size: 15px; flex-shrink: 0;
+  }
+  .insp-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 11px;
+    padding-top: 10px; border-top: 1px solid var(--border);
+  }
+  .kv { background: rgba(255,255,255,0.035); border-radius: 9px; padding: 7px 9px; }
+  .kv.full { grid-column: 1 / -1; }
+  .kv-k { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+  .kv-v { font-size: 12.5px; font-weight: 700; margin-top: 2px; color: var(--text); word-break: break-word; }
+  .insp-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 11px; }
+  .insp-actions .ctrl-btn { flex: 1; min-width: 96px; }
+  .bolt-cad-wrap {
+    position: relative; width: 100%; height: 170px; margin-top: 10px;
+    border-radius: 11px; overflow: hidden; display: none; cursor: pointer;
+    background: radial-gradient(circle at 50% 42%, #1d2838 0%, #0d131b 100%);
+    border: 1px solid rgba(245, 158, 11, 0.28);
+    box-shadow: inset 0 0 24px rgba(0,0,0,0.45);
+  }
+  .bolt-cad-wrap.visible { display: block; }
+  #bolt-cad-canvas { width: 100%; height: 100%; display: block; }
+  .bolt-cad-phase {
+    position: absolute; left: 8px; bottom: 7px; z-index: 2;
+    font-size: 10.5px; font-weight: 700; color: #e2e8f0;
+    background: rgba(11, 17, 25, 0.78); backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.12); border-radius: 999px;
+    padding: 3px 9px; pointer-events: none;
+  }
+  .bolt-cad-play {
+    position: absolute; right: 8px; bottom: 7px; z-index: 2;
+    font-size: 10.5px; font-weight: 700; color: #fde68a;
+    background: rgba(11, 17, 25, 0.78); border: 1px solid rgba(245,158,11,0.35);
+    border-radius: 999px; padding: 3px 9px; pointer-events: none;
+  }
+  .bolt-cad-legend {
+    position: absolute; left: 8px; top: 7px; z-index: 2;
+    font-size: 9.8px; font-weight: 700; color: #94a3b8; letter-spacing: 0.03em;
+    background: rgba(11, 17, 25, 0.65); border-radius: 6px; padding: 2px 7px;
+    pointer-events: none;
+  }
+
+  .walk-pad { position: fixed; left: 16px; bottom: 16px; z-index: 22; display: none; align-items: flex-end; gap: 12px; }
+  .walk-pad.visible { display: flex; }
+  .joy-base {
+    width: 108px; height: 108px; border-radius: 50%;
+    background: rgba(18,24,33,0.68); border: 1.5px solid rgba(255,255,255,0.18);
+    position: relative; touch-action: none;
+  }
+  .joy-knob {
+    width: 44px; height: 44px; border-radius: 50%;
+    background: var(--accent); opacity: 0.88;
+    position: absolute; left: 32px; top: 32px; pointer-events: none;
+    box-shadow: 0 4px 16px rgba(56,189,248,0.45);
+  }
+  .elev-btns { display: flex; flex-direction: column; gap: 6px; }
+  .elev-btn {
+    width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--border);
+    background: var(--panel); color: var(--text); font-size: 17px; font-weight: 700;
+  }
+
+  .hint-bar {
+    position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 15;
+    background: rgba(15, 21, 29, 0.78); backdrop-filter: blur(10px);
+    border: 1px solid var(--border); border-radius: 999px;
+    padding: 6px 14px; font-size: 11.5px; color: var(--muted);
+    white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis;
+    pointer-events: none;
+  }
+
+  #loader {
+    position: fixed; inset: 0; z-index: 50;
+    background: radial-gradient(circle at 50% 40%, #1b2432 0%, #0e131a 100%);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    transition: opacity 0.35s ease;
+  }
+  #loader.hide { opacity: 0; pointer-events: none; }
+  .spinner {
+    width: 44px; height: 44px; border-radius: 50%;
+    border: 3px solid rgba(255,255,255,0.12); border-top-color: var(--accent);
+    animation: spin 0.85s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .load-text { font-size: 14px; font-weight: 600; color: var(--text); }
+  .load-sub { font-size: 12px; color: var(--muted); }
+
+  .modal-bg {
+    position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,0.62);
+    display: none; align-items: center; justify-content: center; padding: 16px;
+  }
+  .modal-bg.open { display: flex; }
+  .modal-card {
+    width: min(420px, 100%); background: var(--panel-solid);
+    border: 1px solid var(--border); border-radius: 18px; padding: 18px;
+  }
+  .proj-item {
+    padding: 11px 13px; border-radius: 12px; border: 1px solid var(--border);
+    background: rgba(255,255,255,0.03); margin-top: 8px; cursor: pointer;
+  }
+  .proj-item:hover, .proj-item.active { border-color: var(--accent); background: var(--accent-soft); }
+
+  @media (max-width: 720px) {
+    .topbar { top: max(8px, env(safe-area-inset-top)); left: 8px; right: 8px; gap: 6px; }
+    .brand-card { padding: 6px 10px; border-radius: 11px; max-width: 52vw; }
+    .brand-title { font-size: 12.5px; }
+    .brand-sub { display: none; }
+    .pill-btn { padding: 7px 9px; font-size: 11.5px; border-radius: 10px; }
+    .pill-btn .btn-lbl { display: none; }
+    .drawer { width: min(290px, calc(100vw - 16px)); top: 54px; right: 8px; max-height: 62dvh; padding: 11px; }
+    .inspector {
+      left: 8px; right: 8px; width: auto;
+      bottom: max(8px, env(safe-area-inset-bottom));
+      padding: 9px 11px; border-radius: 13px;
+      max-height: 31dvh; overflow-y: auto;
+    }
+    .insp-title { font-size: 13.5px; }
+    .insp-role { font-size: 11px; }
+    .insp-grid { gap: 5px; margin-top: 7px; padding-top: 7px; }
+    .kv { padding: 5px 7px; border-radius: 7px; }
+    .kv-k { font-size: 9px; }
+    .kv-v { font-size: 11px; }
+    .insp-actions { gap: 5px; margin-top: 7px; }
+    .insp-actions .ctrl-btn { padding: 6px 5px; font-size: 11px; min-width: 72px; }
+    .bolt-cad-wrap { height: 128px; margin-top: 7px; }
+    .hint-bar { display: none; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="canvas-wrap"></div>
+
+<div id="loader">
+  <div class="spinner"></div>
+  <div class="load-text" id="load-title">3D Çelik Model Yükleniyor...</div>
+  <div class="load-sub" id="load-sub">Gerçekçi metal dokular ve cıvata bağlantıları hazırlanıyor</div>
+</div>
+
+<div class="topbar">
+  <div class="brand-card" id="btn-proj-modal" title="Proje değiştir">
+    <div class="brand-dot"></div>
+    <div style="min-width:0">
+      <div class="brand-title" id="proj-title">Proje Yükleniyor... ▾</div>
+      <div class="brand-sub" id="proj-sub">3D Çelik Montaj &amp; Cıvata</div>
+    </div>
+  </div>
+  <div class="top-actions">
+    <button class="pill-btn" id="btn-fullscreen" title="Tam Ekran">⛶ <span class="btn-lbl">Tam Ekran</span></button>
+    <button class="pill-btn" id="btn-drawer-toggle" title="Menü">☰ <span class="btn-lbl">Menü</span></button>
+  </div>
+</div>
+
+<button id="zen-exit" title="Tam ekrandan çık">✕ Çık</button>
+
+<div id="seq-banner"><span class="seq-dot" id="seq-dot"></span><span id="seq-banner-text">Kaydırak Montajı Başlıyor...</span></div>
+
+<div id="part-float-ui">
+  <div class="float-dist" id="float-dist">0 mm</div>
+  <div class="float-handle" id="float-handle" title="Sürükleyip parçayı ayır">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <polyline points="5 9 2 12 5 15"></polyline>
+      <polyline points="9 5 12 2 15 5"></polyline>
+      <polyline points="15 19 12 22 9 19"></polyline>
+      <polyline points="19 9 22 12 19 15"></polyline>
+      <line x1="2" y1="12" x2="22" y2="12"></line>
+      <line x1="12" y1="2" x2="12" y2="22"></line>
+    </svg>
+  </div>
+  <button class="float-mount-btn" id="float-mount-btn">↺ Monte Et</button>
+</div>
+
+<div class="drawer collapsed" id="drawer">
+  <div class="tab-bar">
+    <button class="tab-btn active" data-tab="montaj">Montaj</button>
+    <button class="tab-btn" data-tab="katman">Katman</button>
+    <button class="tab-btn" data-tab="ara">Ara & Açı</button>
+  </div>
+
+  <!-- TAB 1: MONTAJ -->
+  <div class="tab-pane active" data-pane="montaj">
+    <div class="btn-stack">
+      <button class="ctrl-btn primary" id="btn-play-slide">▶ Kaydırak Montajını Oynat</button>
+      <button class="ctrl-btn" id="btn-play-seq">▶ Çelik Montajını Oynat</button>
+    </div>
+    <div>
+      <div class="sec-title">Parçaları Patlat</div>
+      <div class="slider-row">
+        <input type="range" id="explode-slider" min="0" max="100" value="0" />
+        <span class="slider-val" id="explode-val">0%</span>
+      </div>
+    </div>
+    <button class="ctrl-btn" id="btn-reset-all">↺ Her Şeyi Yerine Oturt</button>
+  </div>
+
+  <!-- TAB 2: KATMANLAR & KAPLAMA -->
+  <div class="tab-pane" data-pane="katman">
+    <div class="btn-stack">
+      <div class="toggle-row on" data-layer="slide"><span>Kaydırak Gövdesi</span><span class="toggle-pill"></span></div>
+      <div class="toggle-row on" data-layer="env_pool"><span>Havuz & Zemin</span><span class="toggle-pill"></span></div>
+      <div class="toggle-row on" data-layer="env_roof"><span>Çatı Kirişleri</span><span class="toggle-pill"></span></div>
+    </div>
+    <div>
+      <div class="sec-title">Çelik Kaplama</div>
+      <div class="btn-grid-3">
+        <button class="ctrl-btn active" data-finish="ral9001">RAL 9001</button>
+        <button class="ctrl-btn" data-finish="galv">Galvaniz</button>
+        <button class="ctrl-btn" data-finish="raw">Ham</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 3: ARA & KAMERA -->
+  <div class="tab-pane" data-pane="ara">
+    <div>
+      <input type="text" class="search-input" id="search-box" placeholder="Marka veya cıvata ara (P1, M16...)" />
+      <div class="search-results" id="search-results"></div>
+    </div>
+    <div>
+      <div class="sec-title">Hızlı Bakış</div>
+      <div class="btn-grid-3">
+        <button class="ctrl-btn" data-view="overview">Genel</button>
+        <button class="ctrl-btn" data-view="platform">Platform</button>
+        <button class="ctrl-btn" data-view="bolts">Cıvata</button>
+      </div>
+    </div>
+    <div class="toggle-row" id="toggle-walk"><span>Yürüyüş Modu (WASD)</span><span class="toggle-pill"></span></div>
+  </div>
+</div>
+
+<div class="inspector" id="inspector">
+  <div class="insp-head">
+    <div>
+      <span class="insp-badge" id="insp-badge">ASSEMBLY</span>
+      <div class="insp-title" id="insp-title">(130)-P1</div>
+      <div class="insp-role" id="insp-role">Ana Zemin Kolonu</div>
+    </div>
+    <button class="insp-close" id="insp-close">✕</button>
+  </div>
+  <div class="bolt-cad-wrap" id="bolt-cad-wrap" title="Duraklat / Oynat için tıkla">
+    <canvas id="bolt-cad-canvas"></canvas>
+    <div class="bolt-cad-legend" id="bolt-cad-legend">Cıvata · 2 Pul · Plaka · Somun</div>
+    <div class="bolt-cad-phase" id="bolt-cad-phase">Somun sökülüyor...</div>
+    <div class="bolt-cad-play" id="bolt-cad-play">⏸</div>
+  </div>
+  <div class="insp-grid" id="insp-grid"></div>
+  <div class="insp-actions">
+    <button class="ctrl-btn amber" id="insp-move">✥ Taşı / Ayır</button>
+    <button class="ctrl-btn" id="insp-focus">🎯 Yakınlaştır</button>
+    <button class="ctrl-btn" id="insp-reset">↺ Monte Et</button>
+    <button class="ctrl-btn" id="insp-hide">👁 Gizle</button>
+  </div>
+</div>
+
+<div class="walk-pad" id="walk-pad">
+  <div class="joy-base" id="joy-base"><div class="joy-knob" id="joy-knob"></div></div>
+  <div class="elev-btns">
+    <button class="elev-btn" id="elev-up">▲</button>
+    <button class="elev-btn" id="elev-down">▼</button>
+  </div>
+</div>
+
+<div class="hint-bar" id="hint-bar">Parçaya tıkla: özellikler · Çift tıkla: sürükleyip ayır · Ayrılan parçaya tıkla: Monte Et</div>
+
+<div class="modal-bg" id="proj-modal">
+  <div class="modal-card">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <div style="font-size:15px;font-weight:800">3D Çelik Projeleri</div>
+      <button class="insp-close" id="proj-modal-close">✕</button>
+    </div>
+    <div id="proj-list" style="margin-top:8px"></div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+
+// ---------- 1. Custom High-Contrast Industrial Studio HDRI Environment ----------
+// Bright studio dome + softboxes + subtle contrast bands so stainless steel reflects bright silver from every angle
+function createIndustrialStudioEnv(renderer) {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(0x6e7b8b);
+
+  const addPanel = (color, intensity, w, h, pos, rot) => {
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(intensity), side: THREE.DoubleSide })
+    );
+    m.position.set(...pos);
+    m.rotation.set(...rot);
+    envScene.add(m);
+  };
+  // Overhead bright skylight panels
+  addPanel(0xffffff, 2.8, 24, 10, [0, 12, 0], [Math.PI / 2, 0, 0]);
+  addPanel(0xe6f0ff, 2.2, 22, 7, [0, 10, -11], [Math.PI / 3, 0, 0]);
+  addPanel(0xfff7ec, 2.0, 20, 7, [0, 10, 11], [-Math.PI / 3, 0, 0]);
+  // Warm & cool side softboxes for crisp stainless specular highlights
+  addPanel(0xfff1dc, 2.4, 16, 9, [14, 5, 8], [0, -Math.PI / 2.6, 0]);
+  addPanel(0xb8dcff, 2.1, 16, 8, [-14, 6, -6], [0, Math.PI / 2.5, 0]);
+  addPanel(0xdde7f2, 1.6, 16, 7, [-12, 5, 10], [0, Math.PI / 4, 0]);
+  // Narrow dark contrast strips (gives real metallic sheen without darkening bolts)
+  addPanel(0x1f2835, 1.0, 24, 2.2, [0, 2.5, -14], [0, 0, 0]);
+  addPanel(0x252f3e, 1.0, 24, 2.2, [14, 2.5, 0], [0, -Math.PI / 2, 0]);
+  // Medium-bright floor bounce so underside of bolts & flanges stay bright silver
+  addPanel(0x525e6e, 1.15, 36, 36, [0, -8, 0], [-Math.PI / 2, 0, 0]);
+
+  const rt = pmrem.fromScene(envScene, 0.04);
+  pmrem.dispose();
+  return rt.texture;
+}
+
+// ---------- 2. World-Scale Box-Projected UVs (Fixes missing IFC UVs!) ----------
+function generateBoxUVs(geometry, scale = 1.6) {
+  const pos = geometry.attributes.position;
+  let norm = geometry.attributes.normal;
+  if (!norm) {
+    geometry.computeVertexNormals();
+    norm = geometry.attributes.normal;
+  }
+  const uvs = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const nx = Math.abs(norm.getX(i)), ny = Math.abs(norm.getY(i)), nz = Math.abs(norm.getZ(i));
+    let u, v;
+    if (ny >= nx && ny >= nz) { u = x * scale; v = z * scale; }
+    else if (nx >= ny && nx >= nz) { u = z * scale; v = y * scale; }
+    else { u = x * scale; v = y * scale; }
+    uvs[i * 2] = u;
+    uvs[i * 2 + 1] = v;
+  }
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+}
+
+// ---------- 3. Procedural Real Industrial PBR Texture Maps (512x512) ----------
+function makeNoiseHeight(size, freq1 = 1, freq2 = 0.35, streaks = 0) {
+  const h = new Float32Array(size * size);
+  // Seeded pseudo-random for consistent clean look
+  let s = 1337;
+  const rnd = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+  // Coarse patches + fine micro-grain
+  const coarse = 32;
+  const grid = new Float32Array(coarse * coarse);
+  for (let i = 0; i < grid.length; i++) grid[i] = rnd();
+
+  for (let y = 0; y < size; y++) {
+    const rowStreak = streaks > 0 ? (rnd() - 0.5) * streaks : 0;
+    for (let x = 0; x < size; x++) {
+      const gx = (x / size) * coarse, gy = (y / size) * coarse;
+      const x0 = Math.floor(gx) % coarse, y0 = Math.floor(gy) % coarse;
+      const x1 = (x0 + 1) % coarse, y1 = (y0 + 1) % coarse;
+      const fx = gx - Math.floor(gx), fy = gy - Math.floor(gy);
+      const v00 = grid[y0 * coarse + x0], v10 = grid[y0 * coarse + x1];
+      const v01 = grid[y1 * coarse + x0], v11 = grid[y1 * coarse + x1];
+      const v0 = v00 + (v10 - v00) * fx;
+      const v1 = v01 + (v11 - v01) * fx;
+      const low = v0 + (v1 - v0) * fy;
+      const high = rnd();
+      h[y * size + x] = Math.max(0, Math.min(1, low * freq2 + high * freq1 + rowStreak));
+    }
+  }
+  return h;
+}
+
+function heightToNormalTexture(h, size, strength = 2.0, repeat = 1) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const l = h[y * size + ((x - 1 + size) % size)];
+      const r = h[y * size + ((x + 1) % size)];
+      const u = h[((y - 1 + size) % size) * size + x];
+      const d = h[((y + 1) % size) * size + x];
+      const dx = (l - r) * strength;
+      const dy = (u - d) * strength;
+      const dz = 1.0;
+      const inv = 1.0 / Math.hypot(dx, dy, dz);
+      const idx = (y * size + x) * 4;
+      img.data[idx]     = Math.round((dx * inv * 0.5 + 0.5) * 255);
+      img.data[idx + 1] = Math.round((dy * inv * 0.5 + 0.5) * 255);
+      img.data[idx + 2] = Math.round((dz * inv * 0.5 + 0.5) * 255);
+      img.data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(repeat, repeat);
+  return t;
+}
+
+function buildPowderCoatMaps() {
+  const size = 256;
+  const h = makeNoiseHeight(size, 0.35, 0.65, 0.06);
+  const normalMap = heightToNormalTexture(h, size, 0.75, 7);
+
+  // Subtle RAL 9001 electrostatic powder-coat tonal variation (neutral satin cream-grey)
+  const cc = document.createElement('canvas'); cc.width = cc.height = size;
+  const cctx = cc.getContext('2d'); const cimg = cctx.createImageData(size, size);
+  const rc = document.createElement('canvas'); rc.width = rc.height = size;
+  const rctx = rc.getContext('2d'); const rimg = rctx.createImageData(size, size);
+
+  for (let i = 0; i < size * size; i++) {
+    const v = h[i];
+    const idx = i * 4;
+    const base = 236 + Math.round((v - 0.5) * 14);
+    cimg.data[idx]     = Math.min(255, base + 2);
+    cimg.data[idx + 1] = Math.min(255, base);
+    cimg.data[idx + 2] = Math.max(0, base - 6);
+    cimg.data[idx + 3] = 255;
+    // Satin industrial powder-coat roughness 0.28..0.44
+    const r = Math.round((0.28 + v * 0.16) * 255);
+    rimg.data[idx] = rimg.data[idx + 1] = rimg.data[idx + 2] = r; rimg.data[idx + 3] = 255;
+  }
+  cctx.putImageData(cimg, 0, 0); rctx.putImageData(rimg, 0, 0);
+  const map = new THREE.CanvasTexture(cc); map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(7, 7);
+  const roughnessMap = new THREE.CanvasTexture(rc); roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping; roughnessMap.repeat.set(7, 7);
+  return { map, normalMap, roughnessMap };
+}
+
+function buildGalvanizedMaps() {
+  const size = 256;
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#9aa3ad'; ctx.fillRect(0, 0, size, size);
+  // Real hot-dip galvanized zinc spangle crystals
+  let s = 4242;
+  const rnd = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+  for (let i = 0; i < 420; i++) {
+    const cx = rnd() * size, cy = rnd() * size, rad = 4 + rnd() * 14;
+    const shade = 128 + Math.floor(rnd() * 68);
+    ctx.fillStyle = `rgb(${shade},${shade + 3},${shade + 7})`;
+    ctx.beginPath();
+    const sides = 5 + Math.floor(rnd() * 3);
+    for (let k = 0; k < sides; k++) {
+      const a = (k / sides) * Math.PI * 2 + rnd() * 0.5;
+      const px = cx + Math.cos(a) * rad, py = cy + Math.sin(a) * rad;
+      if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath(); ctx.fill();
+  }
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(2.5, 2.5);
+  const h = makeNoiseHeight(size, 0.35, 0.65, 0.08);
+  const normalMap = heightToNormalTexture(h, size, 1.5, 2.5);
+  return { map, normalMap };
+}
+
+function buildBrushedBoltMaps() {
+  const size = 256;
+  const h = makeNoiseHeight(size, 0.25, 0.35, 0.42);
+  const normalMap = heightToNormalTexture(h, size, 2.2, 4);
+  const rc = document.createElement('canvas'); rc.width = rc.height = size;
+  const rctx = rc.getContext('2d'); const rimg = rctx.createImageData(size, size);
+  for (let i = 0; i < size * size; i++) {
+    const r = Math.round((0.18 + h[i] * 0.22) * 255);
+    const idx = i * 4;
+    rimg.data[idx] = rimg.data[idx + 1] = rimg.data[idx + 2] = r; rimg.data[idx + 3] = 255;
+  }
+  rctx.putImageData(rimg, 0, 0);
+  const roughnessMap = new THREE.CanvasTexture(rc); roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping; roughnessMap.repeat.set(4, 4);
+  return { normalMap, roughnessMap };
+}
+
+function buildConcreteFloorTexture() {
+  const size = 512;
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const ctx = c.getContext('2d');
+  const h = makeNoiseHeight(size, 0.35, 0.65, 0.02);
+  const img = ctx.createImageData(size, size);
+  for (let i = 0; i < size * size; i++) {
+    const v = 30 + Math.round(h[i] * 18);
+    const idx = i * 4;
+    img.data[idx] = v; img.data[idx + 1] = v + 5; img.data[idx + 2] = v + 11; img.data[idx + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(16, 16);
+  const normalMap = heightToNormalTexture(h, size, 0.8, 16);
+  return { map, normalMap };
+}
+
+// ---------- 4. Scene, Renderer & Balanced Studio Lighting ----------
+const wrap = document.getElementById('canvas-wrap');
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.90;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+wrap.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x131922);
+scene.fog = new THREE.FogExp2(0x131922, 0.010);
+
+scene.environment = createIndustrialStudioEnv(renderer);
+scene.environmentIntensity = 1.05;
+
+const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.04, 250);
+camera.position.set(11.5, 7.8, 12.2);
+
+scene.add(new THREE.HemisphereLight(0xeef4ff, 0x1e2633, 0.45));
+
+const keyLight = new THREE.DirectionalLight(0xfff5e6, 1.55);
+keyLight.position.set(14, 22, 12);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(2048, 2048);
+keyLight.shadow.camera.near = 2; keyLight.shadow.camera.far = 65;
+const d = 16;
+keyLight.shadow.camera.left = -d; keyLight.shadow.camera.right = d;
+keyLight.shadow.camera.top = d; keyLight.shadow.camera.bottom = -d;
+keyLight.shadow.bias = -0.0003;
+keyLight.shadow.normalBias = 0.015;
+scene.add(keyLight);
+
+const rimLight = new THREE.DirectionalLight(0x88b8f0, 0.85);
+rimLight.position.set(-15, 11, -12);
+scene.add(rimLight);
+
+const concreteMaps = buildConcreteFloorTexture();
+const floor = new THREE.Mesh(
+  new THREE.CircleGeometry(48, 64),
+  new THREE.MeshStandardMaterial({
+    map: concreteMaps.map, normalMap: concreteMaps.normalMap, normalScale: new THREE.Vector2(0.4, 0.4),
+    roughness: 0.82, metalness: 0.06
+  })
+);
+floor.rotation.x = -Math.PI / 2;
+floor.position.y = -0.005;
+floor.receiveShadow = true;
+scene.add(floor);
+
+const grid = new THREE.GridHelper(32, 32, 0x3a4d64, 0x222e3d);
+grid.position.y = 0.003;
+grid.material.opacity = 0.45;
+grid.material.transparent = true;
+scene.add(grid);
+
+const orbit = new OrbitControls(camera, renderer.domElement);
+orbit.enableDamping = true;
+orbit.dampingFactor = 0.07;
+orbit.maxPolarAngle = Math.PI * 0.495;
+orbit.minDistance = 0.30;
+orbit.maxDistance = 60;
+orbit.target.set(0, 3.2, 0);
+
+// ---------- 5. Realistic Industrial Material Presets ----------
+const pcMaps = buildPowderCoatMaps();
+const galvMaps = buildGalvanizedMaps();
+const boltMaps = buildBrushedBoltMaps();
+
+const STEEL_FINISHES = {
+  ral9001: new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color(0xe5e1d6), // Crisp electrostatic RAL 9001 satin light grey-cream
+    map: pcMaps.map,
+    normalMap: pcMaps.normalMap,
+    normalScale: new THREE.Vector2(0.16, 0.16),
+    roughnessMap: pcMaps.roughnessMap,
+    metalness: 0.32,
+    roughness: 0.68,
+    clearcoat: 0.40,
+    clearcoatRoughness: 0.26,
+    envMapIntensity: 1.15
+  }),
+  galv: new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color(0xdce3ea),
+    map: galvMaps.map,
+    normalMap: galvMaps.normalMap,
+    normalScale: new THREE.Vector2(0.48, 0.48),
+    metalness: 0.70,
+    roughness: 0.34,
+    clearcoat: 0.22,
+    clearcoatRoughness: 0.22,
+    envMapIntensity: 1.55
+  }),
+  raw: new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color(0x636c77),
+    map: pcMaps.map,
+    normalMap: boltMaps.normalMap,
+    normalScale: new THREE.Vector2(0.65, 0.65),
+    roughnessMap: boltMaps.roughnessMap,
+    metalness: 0.88,
+    roughness: 0.55,
+    envMapIntensity: 1.25
+  })
+};
+
+const MAT_BOLT_GALV = new THREE.MeshPhysicalMaterial({
+  color: new THREE.Color(0xdce2e9), // Brushed stainless steel (A2 / AISI 304) structural bolt
+  normalMap: boltMaps.normalMap,
+  normalScale: new THREE.Vector2(0.45, 0.45),
+  roughnessMap: boltMaps.roughnessMap,
+  metalness: 0.82,
+  roughness: 0.62, // effective ~0.16..0.28 satin brushed stainless sheen
+  clearcoat: 0.25,
+  clearcoatRoughness: 0.16,
+  envMapIntensity: 1.45
+});
+
+const MAT_BOLT_ANCHOR = new THREE.MeshPhysicalMaterial({
+  color: new THREE.Color(0xe6ecf2), // Bright stainless steel (A4 / AISI 316) Hilti anchor
+  normalMap: boltMaps.normalMap,
+  normalScale: new THREE.Vector2(0.40, 0.40),
+  roughnessMap: boltMaps.roughnessMap,
+  metalness: 0.85,
+  roughness: 0.55,
+  clearcoat: 0.30,
+  clearcoatRoughness: 0.14,
+  envMapIntensity: 1.55
+});
+
+const MAT_ROOF_PLATE = new THREE.MeshPhysicalMaterial({
+  color: new THREE.Color(0xa82b24), // Industrial red-oxide weld plate (Mark 1126)
+  normalMap: pcMaps.normalMap,
+  normalScale: new THREE.Vector2(0.65, 0.65),
+  roughnessMap: pcMaps.roughnessMap,
+  metalness: 0.48,
+  roughness: 0.72,
+  clearcoat: 0.22,
+  envMapIntensity: 1.15
+});
+
+const MAT_TRUSS = new THREE.MeshStandardMaterial({
+  color: new THREE.Color(0x475464),
+  metalness: 0.65,
+  roughness: 0.45,
+  transparent: true,
+  opacity: 0.36
+});
+
+const MAT_SLIDE_FIBERGLASS = new THREE.MeshPhysicalMaterial({
+  color: new THREE.Color(0x13a45e), // Glossy emerald fiberglass gelcoat
+  metalness: 0.04,
+  roughness: 0.16,
+  clearcoat: 0.95,
+  clearcoatRoughness: 0.07,
+  envMapIntensity: 1.35,
+  side: THREE.DoubleSide
+});
+
+const MAT_ENV_POOL = new THREE.MeshStandardMaterial({
+  color: new THREE.Color(0x3a5266), // Architectural pool basin & deck floor
+  map: concreteMaps.map,
+  normalMap: concreteMaps.normalMap,
+  normalScale: new THREE.Vector2(0.28, 0.28),
+  metalness: 0.08,
+  roughness: 0.72,
+  side: THREE.DoubleSide
+});
+
+const MAT_ENV_ROOF = new THREE.MeshStandardMaterial({
+  color: new THREE.Color(0x526173), // Existing roof girder beams (CATI)
+  metalness: 0.52,
+  roughness: 0.46,
+  transparent: true,
+  opacity: 0.72,
+  side: THREE.DoubleSide
+});
+
+const MAT_GRP = new THREE.MeshStandardMaterial({
+  color: new THREE.Color(0x6c757d), // Composite GRP platform & stair grating
+  normalMap: concreteMaps.normalMap,
+  normalScale: new THREE.Vector2(0.45, 0.45),
+  metalness: 0.08,
+  roughness: 0.72,
+  side: THREE.DoubleSide
+});
+
+// Realistic glossy white marine/sanitary silicone sealant bead (no artificial neon glow)
+const MAT_SILICONE_BEAD = new THREE.MeshPhysicalMaterial({
+  color: new THREE.Color(0xf6f8fa),
+  metalness: 0.0,
+  roughness: 0.09,
+  clearcoat: 1.0,
+  clearcoatRoughness: 0.04,
+  transmission: 0.14,
+  thickness: 0.02,
+  envMapIntensity: 1.25
+});
+
+const MAT_CARTRIDGE_BODY = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.15, roughness: 0.35 });
+const MAT_CARTRIDGE_BAND = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, metalness: 0.1, roughness: 0.4 });
+const MAT_NOZZLE_TIP = new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.05, roughness: 0.25 });
+
+function buildSiliconeApplicator() {
+  const g = new THREE.Group();
+  // Tapered translucent-white silicone nozzle cone pointing right at the flange seam (0,0,0)
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.11, 14), MAT_NOZZLE_TIP);
+  tip.position.y = 0.055;
+  tip.rotation.x = Math.PI; // apex at origin (contact point on flange)
+  g.add(tip);
+  // Cartridge tube behind the nozzle
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.22, 16), MAT_CARTRIDGE_BODY);
+  body.position.y = 0.21;
+  g.add(body);
+  // Subtle blue label band on cartridge
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.0268, 0.0268, 0.06, 16), MAT_CARTRIDGE_BAND);
+  band.position.y = 0.20;
+  g.add(band);
+  // Tilt the cartridge naturally outward (~42 deg) like a technician applying silicone around a flange
+  g.rotation.z = -0.72;
+  return g;
+}
+
+const EDGE_LINE_MAT = new THREE.LineBasicMaterial({ color: 0x1a222d, transparent: true, opacity: 0.24 });
+const BOLT_EDGE_MAT = new THREE.LineBasicMaterial({ color: 0x5d6876, transparent: true, opacity: 0.22 });
+
+// ---------- State ----------
+let currentMode = 'orbit';
+let currentFilter = 'all';
+let currentFinish = 'ral9001';
+let selectedObj = null;
+let modelRoot = null;
+let projectMeta = null;
+const partRecords = new Map();
+const allClickable = [];
+let explodeAmount = 0;
+let playingSeq = false;
+let seqProgress = 0;
+let playingSlideSeq = false;
+let slideSeqTime = 0;
+const slideList = []; // sorted top-to-bottom [{obj, rec, order}]
+const siliconeRings = []; // [{group, mesh, nozzle, joint, progress}]
+const layerState = { slide: true, env_pool: true, env_roof: true };
+let camAnim = null;
+
+function flyCamera(pos, target, duration = 650) {
+  camAnim = { startPos: camera.position.clone(), endPos: pos.clone(), startTgt: orbit.target.clone(), endTgt: target.clone(), t0: performance.now(), dur: duration };
+}
+
+const dracoLoader = new DRACOLoader();
+dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/');
+const gltfLoader = new GLTFLoader();
+gltfLoader.setDRACOLoader(dracoLoader);
+
+async function initApp() {
+  const params = new URLSearchParams(location.search);
+  let catalog = null;
+  try {
+    const r = await fetch('./projects/catalog.json');
+    catalog = await r.json();
+  } catch (e) {
+    catalog = { defaultProject: '2026-130-aquacity-poprad', projects: [{ id: '2026-130-aquacity-poprad', name: 'AquaCity Poprad', year: 2026, path: 'projects/2026/130-aquacity-poprad' }] };
+  }
+  const pid = params.get('p') || params.get('project') || catalog.defaultProject;
+  const proj = catalog.projects.find(x => x.id === pid) || catalog.projects[0];
+  renderProjectList(catalog.projects, proj.id);
+  await loadProject(proj);
+}
+
+function renderProjectList(projects, activeId) {
+  const list = document.getElementById('proj-list');
+  list.innerHTML = '';
+  for (const p of projects) {
+    const el = document.createElement('div');
+    el.className = 'proj-item' + (p.id === activeId ? ' active' : '');
+    el.innerHTML = `<div style="font-weight:700;font-size:13px">${p.name}</div><div style="font-size:11px;color:var(--muted);margin-top:2px">${p.year} · ${p.code || ''} · ${p.category || ''}</div>`;
+    el.onclick = () => { const u = new URL(location.href); u.searchParams.set('p', p.id); location.href = u.toString(); };
+    list.appendChild(el);
+  }
+}
+
+async function loadProject(proj) {
+  const loaderEl = document.getElementById('loader');
+  document.getElementById('load-title').textContent = proj.name + ' Yükleniyor...';
+  const metaRes = await fetch(`./${proj.path}/meta.json`);
+  projectMeta = await metaRes.json();
+
+  document.title = `${projectMeta.project.title} — 3D Montaj & Cıvata Görüntüleyici`;
+  document.getElementById('proj-title').textContent = projectMeta.project.title;
+  document.getElementById('proj-sub').textContent = `${projectMeta.project.totalAssemblies} Kaynaklı Assembly · ${projectMeta.project.totalBolts} Gerçek Cıvata (${projectMeta.project.totalBoltGroups} Bağlantı)`;
+  if (projectMeta.project.defaultFinish && STEEL_FINISHES[projectMeta.project.defaultFinish]) {
+    currentFinish = projectMeta.project.defaultFinish;
+    document.querySelectorAll('[data-finish]').forEach(b => b.classList.toggle('active', b.dataset.finish === currentFinish));
+  }
+
+  const gltf = await new Promise((resolve, reject) => {
+    gltfLoader.load(`./${proj.path}/model.glb`, resolve, (xhr) => {
+      if (xhr.total) {
+        const pct = Math.min(100, Math.round((xhr.loaded / xhr.total) * 100));
+        document.getElementById('load-sub').textContent = `İndiriliyor: %${pct} (${(xhr.loaded/1048576).toFixed(1)} MB)`;
+      }
+    }, reject);
+  });
+
+  modelRoot = gltf.scene;
+  scene.add(modelRoot);
+
+  modelRoot.traverse((obj) => {
+    if (!obj.isMesh) return;
+    obj.castShadow = true;
+    obj.receiveShadow = true;
+
+    const pmeta = projectMeta.parts[obj.name] || null;
+    const isBolt = pmeta?.kind === 'bolt';
+    const isRoof = pmeta?.kind === 'roof_plate';
+    const isTruss = pmeta?.kind === 'truss';
+    const isSlide = pmeta?.kind === 'slide';
+    const isEnvPool = pmeta?.kind === 'env_pool';
+    const isEnvRoof = pmeta?.kind === 'env_roof';
+    const isGrp = pmeta?.kind === 'grp';
+
+    // Generate real world-scale Box-Projected UVs so normal/roughness/color maps actually show!
+    generateBoxUVs(obj.geometry, isBolt ? 14.0 : (isEnvPool ? 0.35 : 1.5));
+
+    let baseMat = STEEL_FINISHES[currentFinish];
+    if (isBolt) {
+      baseMat = (pmeta.bolt && pmeta.bolt.diameterMm >= 20 && pmeta.bolt.lengthMm >= 90) ? MAT_BOLT_ANCHOR : MAT_BOLT_GALV;
+    } else if (isRoof) {
+      baseMat = MAT_ROOF_PLATE;
+    } else if (isTruss) {
+      baseMat = MAT_TRUSS;
+    } else if (isSlide) {
+      baseMat = MAT_SLIDE_FIBERGLASS;
+    } else if (isEnvPool) {
+      baseMat = MAT_ENV_POOL;
+    } else if (isEnvRoof) {
+      baseMat = MAT_ENV_ROOF;
+    } else if (isGrp) {
+      baseMat = MAT_GRP;
+    }
+    obj.material = baseMat.clone();
+
+    // Crisp subtle engineering crease edges on steel & bolts (keep curved fiberglass slides mirror-smooth!)
+    if (!isTruss && !isSlide && !isEnvPool && !isEnvRoof) {
+      const edges = new THREE.EdgesGeometry(obj.geometry, isBolt ? 44 : 38);
+      const line = new THREE.LineSegments(edges, isBolt ? BOLT_EDGE_MAT : EDGE_LINE_MAT);
+      line.raycast = () => {}; // Never intercept clicks
+      obj.add(line);
+    }
+
+    const ev = pmeta && pmeta.explode ? new THREE.Vector3(pmeta.explode[0], pmeta.explode[2], -pmeta.explode[1]) : new THREE.Vector3(0, 0.4, 0);
+    const rec = {
+      name: obj.name, meta: pmeta, basePos: obj.position.clone(), explodeVec: ev,
+      userOffset: new THREE.Vector3(), currentExplodeOffset: new THREE.Vector3(),
+      origOpacity: obj.material.opacity, origTransparent: obj.material.transparent,
+      origEmissive: obj.material.emissive ? obj.material.emissive.clone() : new THREE.Color(0x000000)
+    };
+    partRecords.set(obj, rec);
+    if (isSlide) {
+      slideList.push({ obj, rec, order: pmeta.slideOrder || 99 });
+    }
+    if (!isEnvPool && !isEnvRoof) {
+      allClickable.push(obj);
+    }
+  });
+
+  // Sort slides top-to-bottom & build 3D Silicone Sealant Joint Rings between consecutive flanges
+  slideList.sort((a, b) => a.order - b.order);
+  if (projectMeta.slideJoints && projectMeta.slideJoints.length) {
+    const up = new THREE.Vector3(0, 0, 1);
+    for (const j of projectMeta.slideJoints) {
+      // Convert Blender Z-up (x, y, z) -> Three.js Y-up (x, z, -y)
+      const jPos = new THREE.Vector3(j.center[0], j.center[2], -j.center[1]);
+      const jAxis = new THREE.Vector3(j.axis[0], j.axis[2], -j.axis[1]).normalize();
+      const grp = new THREE.Group();
+      grp.position.copy(jPos);
+      grp.quaternion.setFromUnitVectors(up, jAxis);
+      const rad = j.radius || 0.48;
+      // Thin realistic glossy white silicone bead along the flange perimeter
+      const fullGeo = new THREE.TorusGeometry(rad, 0.009, 10, 56);
+      const ringMesh = new THREE.Mesh(fullGeo, MAT_SILICONE_BEAD.clone());
+      ringMesh.visible = false;
+      grp.add(ringMesh);
+      // Realistic 3D angled silicone cartridge + tapered applicator nozzle
+      const nozzlePivot = new THREE.Group();
+      const applicator = buildSiliconeApplicator();
+      nozzlePivot.add(applicator);
+      nozzlePivot.visible = false;
+      grp.add(nozzlePivot);
+      scene.add(grp);
+      siliconeRings.push({ group: grp, mesh: ringMesh, nozzle: nozzlePivot, rad, joint: j, lastArcSteps: -1 });
+    }
+  }
+
+  // Frame camera tightly around steel + slide tower (so wide DWG hall floor/roof don't push camera far away)
+  const box = new THREE.Box3();
+  for (const [obj, rec] of partRecords.entries()) {
+    const k = rec.meta?.kind;
+    if (k === 'env_pool' || k === 'env_roof' || k === 'truss') continue;
+    box.expandByObject(obj);
+  }
+  if (box.isEmpty()) box.setFromObject(modelRoot);
+  const center = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  const maxDim = Math.max(size.x, size.y, size.z);
+  orbit.target.copy(center);
+  camera.position.set(center.x + Math.max(size.x * 1.05, maxDim * 0.88), center.y + size.y * 0.25, center.z + Math.max(size.z * 1.15, maxDim * 0.98));
+  orbit.update();
+  window.__BOUNDS = { box, center, size };
+  document.getElementById('proj-title').textContent = `${projectMeta.project.title} ▾`;
+  const hasSlides = slideList.length > 0;
+  const hasPool = [...partRecords.values()].some(r => r.meta?.kind === 'env_pool');
+  const hasRoof = [...partRecords.values()].some(r => r.meta?.kind === 'env_roof');
+  const btnSlide = document.getElementById('btn-play-slide');
+  const btnSeq = document.getElementById('btn-play-seq');
+  if (btnSlide) btnSlide.style.display = hasSlides ? '' : 'none';
+  if (btnSeq && !hasSlides) btnSeq.classList.add('primary');
+  const toggleVisibility = { slide: hasSlides, env_pool: hasPool, env_roof: hasRoof };
+  document.querySelectorAll('[data-layer]').forEach(row => {
+    const lk = row.dataset.layer;
+    if (lk in toggleVisibility) row.style.display = toggleVisibility[lk] ? '' : 'none';
+  });
+  loaderEl.classList.add('hide');
+  window.__WALKABLE_READY__ = true;
+}
+
+// ---------- Material Finish Switcher ----------
+document.querySelectorAll('[data-finish]').forEach(btn => {
+  btn.onclick = () => {
+    currentFinish = btn.dataset.finish;
+    document.querySelectorAll('[data-finish]').forEach(b => b.classList.toggle('active', b.dataset.finish === currentFinish));
+    const src = STEEL_FINISHES[currentFinish];
+    for (const [obj, rec] of partRecords.entries()) {
+      const k = rec.meta?.kind;
+      if (k === 'bolt' || k === 'roof_plate' || k === 'truss' || k === 'slide' || k === 'env_pool' || k === 'env_roof') continue;
+      const wasSelected = (obj === selectedObj);
+      obj.material = src.clone();
+      if (wasSelected) {
+        obj.material.emissive.setHex(0x38bdf8);
+        obj.material.emissiveIntensity = 0.35;
+      }
+    }
+    setFilter(currentFilter);
+  };
+});
+
+// ---------- Minimal Floating Move Handle & Mount Animation State ----------
+const floatUi = document.getElementById('part-float-ui');
+const floatHandle = document.getElementById('float-handle');
+const floatDist = document.getElementById('float-dist');
+const floatMountBtn = document.getElementById('float-mount-btn');
+
+let floatMoveActive = false; // true when double-clicked / move icon active on selectedObj
+let isDraggingPart = false;
+const dragPlane = new THREE.Plane();
+const dragStartWorld = new THREE.Vector3();
+const dragStartOffset = new THREE.Vector3();
+const dragHitPoint = new THREE.Vector3();
+const mountAnims = new Map(); // obj -> { startOffset, t0, dur }
+const _tmpBox = new THREE.Box3();
+const _tmpVec = new THREE.Vector3();
+
+function isPartDisplaced(rec) {
+  return rec && rec.userOffset.lengthSq() > 1e-5;
+}
+
+function syncFloatUiVisibility() {
+  if (!selectedObj || !selectedObj.visible) {
+    floatUi.classList.remove('visible');
+    floatMoveActive = false;
+    return;
+  }
+  const rec = partRecords.get(selectedObj);
+  const displaced = isPartDisplaced(rec);
+  if (!floatMoveActive && !displaced) {
+    floatUi.classList.remove('visible');
+    return;
+  }
+  floatUi.classList.add('visible');
+  floatHandle.style.display = floatMoveActive ? 'flex' : 'none';
+  floatMountBtn.classList.toggle('visible', displaced);
+  if (displaced) {
+    const mm = Math.round(rec.userOffset.length() * 1000);
+    floatDist.textContent = `${mm} mm`;
+    floatDist.classList.add('visible');
+  } else {
+    floatDist.classList.remove('visible');
+  }
+}
+
+function updateFloatUiScreenPos() {
+  if (!selectedObj || !floatUi.classList.contains('visible')) return;
+  _tmpBox.setFromObject(selectedObj);
+  _tmpBox.getCenter(_tmpVec);
+  _tmpVec.project(camera);
+  if (_tmpVec.z > 1) {
+    floatUi.style.opacity = '0';
+    return;
+  }
+  floatUi.style.opacity = '1';
+  const x = (_tmpVec.x * 0.5 + 0.5) * window.innerWidth;
+  const y = (-_tmpVec.y * 0.5 + 0.5) * window.innerHeight;
+  floatUi.style.left = `${Math.max(44, Math.min(window.innerWidth - 44, x))}px`;
+  floatUi.style.top = `${Math.max(76, Math.min(window.innerHeight - 90, y))}px`;
+}
+
+function smoothMountObject(obj) {
+  if (!obj) return;
+  const rec = partRecords.get(obj);
+  if (!rec) return;
+  floatMoveActive = false;
+  mountAnims.set(obj, { startOffset: rec.userOffset.clone(), t0: performance.now(), dur: 380 });
+  syncFloatUiVisibility();
+}
+
+// ---------- Mechanical 3D Bolt Exploded / Assembly CAD Preview ----------
+const BoltCadPreview = (() => {
+  const wrapEl = document.getElementById('bolt-cad-wrap');
+  const canvasEl = document.getElementById('bolt-cad-canvas');
+  const phaseEl = document.getElementById('bolt-cad-phase');
+  const playEl = document.getElementById('bolt-cad-play');
+  const legendEl = document.getElementById('bolt-cad-legend');
+
+  let miniRenderer = null, miniScene = null, miniCam = null, rootGroup = null;
+  let active = false, paused = false, animT = 0;
+  let parts = null; // { bolt, washer1, washer2, nut, base, dims }
+
+  function makeRingGeometry(outerR, innerR, thickness, segments = 36) {
+    const shape = new THREE.Shape();
+    shape.absarc(0, 0, outerR, 0, Math.PI * 2, false);
+    const hole = new THREE.Path();
+    hole.absarc(0, 0, innerR, 0, Math.PI * 2, true);
+    shape.holes.push(hole);
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: true, bevelThickness: thickness * 0.14, bevelSize: thickness * 0.12, bevelSegments: 2, curveSegments: segments });
+    geo.translate(0, 0, -thickness / 2);
+    geo.rotateY(Math.PI / 2); // align hole axis along X
+    return geo;
+  }
+
+  function makeHexNutGeometry(outerR, innerR, thickness) {
+    const shape = new THREE.Shape();
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const x = Math.cos(a) * outerR, y = Math.sin(a) * outerR;
+      if (i === 0) shape.moveTo(x, y); else shape.lineTo(x, y);
+    }
+    shape.closePath();
+    const hole = new THREE.Path();
+    hole.absarc(0, 0, innerR, 0, Math.PI * 2, true);
+    shape.holes.push(hole);
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: true, bevelThickness: thickness * 0.08, bevelSize: thickness * 0.06, bevelSegments: 2, curveSegments: 24 });
+    geo.translate(0, 0, -thickness / 2);
+    geo.rotateY(Math.PI / 2);
+    return geo;
+  }
+
+  function makeDrilledPlateGeometry(w, h, thickness, holeR) {
+    const shape = new THREE.Shape();
+    shape.moveTo(-w / 2, -h / 2);
+    shape.lineTo(w / 2, -h / 2);
+    shape.lineTo(w / 2, h / 2);
+    shape.lineTo(-w / 2, h / 2);
+    shape.closePath();
+    const hole = new THREE.Path();
+    hole.absarc(0, 0, holeR, 0, Math.PI * 2, true);
+    shape.holes.push(hole);
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.015, bevelSegments: 1, curveSegments: 28 });
+    geo.translate(0, 0, -thickness / 2);
+    geo.rotateY(Math.PI / 2);
+    return geo;
+  }
+
+  function initMini() {
+    if (miniRenderer) return;
+    miniRenderer = new THREE.WebGLRenderer({ canvas: canvasEl, antialias: true, alpha: true });
+    miniRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    miniRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+    miniRenderer.toneMappingExposure = 1.05;
+    miniRenderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    miniScene = new THREE.Scene();
+    miniScene.environment = createIndustrialStudioEnv(miniRenderer);
+    miniScene.environmentIntensity = 1.35;
+
+    miniCam = new THREE.PerspectiveCamera(32, 2, 0.1, 100);
+    miniScene.add(new THREE.HemisphereLight(0xf0f6ff, 0x1e293b, 0.7));
+    const kLight = new THREE.DirectionalLight(0xfff7ed, 1.8);
+    kLight.position.set(5, 7, 6);
+    miniScene.add(kLight);
+    const rLight = new THREE.DirectionalLight(0x93c5fd, 1.1);
+    rLight.position.set(-6, 3, -5);
+    miniScene.add(rLight);
+
+    rootGroup = new THREE.Group();
+    miniScene.add(rootGroup);
+  }
+
+  function resize() {
+    if (!miniRenderer || !active) return;
+    const w = Math.max(160, wrapEl.clientWidth);
+    const h = Math.max(110, wrapEl.clientHeight);
+    miniRenderer.setSize(w, h, false);
+    miniCam.aspect = w / h;
+    miniCam.updateProjectionMatrix();
+  }
+
+  function buildAssembly(boltSpec) {
+    while (rootGroup.children.length) {
+      const ch = rootGroup.children[0];
+      rootGroup.remove(ch);
+    }
+    const dMm = boltSpec?.diameterMm || 16;
+    const lMm = boltSpec?.lengthMm || 60;
+    const isAnchor = (dMm >= 20 && lMm >= 90) || (boltSpec?.standard || '').toLowerCase().includes('hilti');
+
+    // Normalize scale so bolt diameter = 0.56 scene units; scale shank length proportionally
+    const d = 0.56;
+    const r = d * 0.5;
+    const shankLen = Math.max(1.5, Math.min(3.1, (lMm / dMm) * d * 0.62));
+    const headR = d * 0.86;
+    const headH = d * 0.64;
+    const nutR = d * 0.86;
+    const nutH = d * 0.78;
+    const washOuter = d * 1.04;
+    const washInner = r * 1.08;
+    const washT = d * 0.16;
+    const plateT = Math.min(shankLen * 0.24, 0.34);
+
+    const matStainless = new THREE.MeshPhysicalMaterial({
+      color: 0xe2e8f0, metalness: 0.88, roughness: 0.22, clearcoat: 0.35, clearcoatRoughness: 0.12
+    });
+    const matWasher = new THREE.MeshPhysicalMaterial({
+      color: 0xcbd5e1, metalness: 0.90, roughness: 0.26, clearcoat: 0.25
+    });
+    const matThread = new THREE.MeshPhysicalMaterial({
+      color: 0x94a3b8, metalness: 0.86, roughness: 0.32
+    });
+    const matPlate1 = new THREE.MeshPhysicalMaterial({
+      color: 0x475569, metalness: 0.55, roughness: 0.42, transparent: true, opacity: 0.52
+    });
+    const matPlate2 = new THREE.MeshPhysicalMaterial({
+      color: 0x334155, metalness: 0.55, roughness: 0.42, transparent: true, opacity: 0.52
+    });
+    const matEdge = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.32 });
+
+    // CAD Centerline axis
+    const axisGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-4.2, 0, 0), new THREE.Vector3(4.2, 0, 0)]);
+    const axisLine = new THREE.Line(axisGeo, new THREE.LineDashedMaterial({ color: 0x38bdf8, dashSize: 0.16, gapSize: 0.10, transparent: true, opacity: 0.42 }));
+    axisLine.computeLineDistances();
+    rootGroup.add(axisLine);
+
+    // 1. Stationary Clamping Plates (center, around X = 0)
+    const platesGroup = new THREE.Group();
+    const pGeo = makeDrilledPlateGeometry(1.75, 1.75, plateT, r * 1.12);
+    const p1 = new THREE.Mesh(pGeo, matPlate1);
+    p1.position.x = -plateT * 0.51;
+    p1.add(new THREE.LineSegments(new THREE.EdgesGeometry(pGeo, 35), matEdge));
+    const p2 = new THREE.Mesh(pGeo, matPlate2);
+    p2.position.x = plateT * 0.51;
+    p2.add(new THREE.LineSegments(new THREE.EdgesGeometry(pGeo, 35), matEdge));
+    platesGroup.add(p1, p2);
+    rootGroup.add(platesGroup);
+
+    // 2. Hex Bolt (head + shank + machined metric thread grooves)
+    const boltGroup = new THREE.Group();
+    const headGeo = new THREE.CylinderGeometry(headR, headR, headH, 6);
+    headGeo.rotateZ(Math.PI / 2);
+    const headMesh = new THREE.Mesh(headGeo, matStainless);
+    headMesh.position.x = -headH / 2;
+    boltGroup.add(headMesh);
+    // Chamfered hex cap collar
+    const capGeo = new THREE.CylinderGeometry(headR * 0.88, headR * 0.96, headH * 0.14, 24);
+    capGeo.rotateZ(Math.PI / 2);
+    const capMesh = new THREE.Mesh(capGeo, matStainless);
+    capMesh.position.x = -headH - headH * 0.05;
+    boltGroup.add(capMesh);
+    // Cylindrical shank
+    const shankGeo = new THREE.CylinderGeometry(r, r, shankLen, 24);
+    shankGeo.rotateZ(Math.PI / 2);
+    const shankMesh = new THREE.Mesh(shankGeo, matStainless);
+    shankMesh.position.x = shankLen / 2;
+    boltGroup.add(shankMesh);
+    // Crisp metric thread ridges on the nut end
+    const threadStart = shankLen * 0.36;
+    const threadCount = Math.max(8, Math.round((shankLen - threadStart) / 0.085));
+    const tGeo = new THREE.TorusGeometry(r * 1.015, 0.017, 6, 20);
+    tGeo.rotateY(Math.PI / 2);
+    for (let i = 0; i < threadCount; i++) {
+      const ring = new THREE.Mesh(tGeo, matThread);
+      ring.position.x = threadStart + (i + 0.5) * ((shankLen - threadStart - 0.06) / threadCount);
+      boltGroup.add(ring);
+    }
+    rootGroup.add(boltGroup);
+
+    // 3. Front Washer (DIN 125)
+    const wGeo = makeRingGeometry(washOuter, washInner, washT);
+    const washer1 = new THREE.Mesh(wGeo, matWasher);
+    rootGroup.add(washer1);
+
+    // 4. Rear Washer (DIN 125)
+    const washer2 = new THREE.Mesh(wGeo, matWasher);
+    rootGroup.add(washer2);
+
+    // 5. Hex Nut (ISO 4032 with real bore hole)
+    const nutGeo = makeHexNutGeometry(nutR, r * 0.96, nutH);
+    const nutGroup = new THREE.Group();
+    nutGroup.add(new THREE.Mesh(nutGeo, matStainless));
+    rootGroup.add(nutGroup);
+
+    // Assembled reference X positions
+    const basePlateOuter = plateT * 1.02;
+    const baseW1X = -basePlateOuter - washT * 0.55;
+    const baseW2X = basePlateOuter + washT * 0.55;
+    const baseBoltX = baseW1X - washT * 0.55;
+    const baseNutX = baseW2X + washT * 0.55 + nutH * 0.52;
+
+    legendEl.textContent = isAnchor
+      ? `M${dMm}×${lMm} Ankraj · Pul · Somun`
+      : `M${dMm}×${lMm} Cıvata · 2 Pul · Somun`;
+
+    parts = {
+      bolt: boltGroup, washer1, washer2, nut: nutGroup,
+      base: { boltX: baseBoltX, w1X: baseW1X, w2X: baseW2X, nutX: baseNutX },
+      explode: { boltX: baseBoltX - 1.55, w1X: baseW1X - 0.72, w2X: baseW2X + 0.75, nutX: baseNutX + 1.85 }
+    };
+    animT = 0;
+    paused = false;
+    playEl.textContent = '⏸';
+  }
+
+  function show(boltSpec) {
+    initMini();
+    active = true;
+    wrapEl.classList.add('visible');
+    buildAssembly(boltSpec);
+    resize();
+  }
+
+  function hide() {
+    active = false;
+    wrapEl.classList.remove('visible');
+  }
+
+  wrapEl.addEventListener('click', (e) => {
+    e.stopPropagation();
+    paused = !paused;
+    playEl.textContent = paused ? '▶' : '⏸';
+  });
+
+  function easeInOut(x) { return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2; }
+
+  function update(dt) {
+    if (!active || !parts || !miniRenderer) return;
+    if (!paused) animT = (animT + dt / 6.4) % 1.0;
+
+    const t = animT;
+    let nutP = 0, washP = 0, boltP = 0, nutSpin = 0;
+
+    if (t < 0.10) {
+      phaseEl.textContent = 'Montajlı (Sıkılı)';
+    } else if (t < 0.30) {
+      const u = easeInOut((t - 0.10) / 0.20);
+      nutP = u;
+      nutSpin = u * Math.PI * 4; // 720 deg unscrewing
+      phaseEl.textContent = 'Somun sökülüyor...';
+    } else if (t < 0.46) {
+      const u = easeInOut((t - 0.30) / 0.16);
+      nutP = 1; nutSpin = Math.PI * 4;
+      washP = u; boltP = u;
+      phaseEl.textContent = 'Pullar ve cıvata ayrılıyor...';
+    } else if (t < 0.58) {
+      nutP = 1; washP = 1; boltP = 1; nutSpin = Math.PI * 4;
+      phaseEl.textContent = 'Patlatılmış Görünüm (5 Parça)';
+    } else if (t < 0.74) {
+      const u = 1 - easeInOut((t - 0.58) / 0.16);
+      nutP = 1; nutSpin = Math.PI * 4;
+      washP = u; boltP = u;
+      phaseEl.textContent = 'Cıvata ve pullar oturuyor...';
+    } else if (t < 0.92) {
+      const u = 1 - easeInOut((t - 0.74) / 0.18);
+      nutP = u;
+      nutSpin = u * Math.PI * 4; // 720 deg tightening back
+      phaseEl.textContent = 'Somun sıkılıyor...';
+    } else {
+      phaseEl.textContent = 'Montaj Tamamlandı ✓';
+    }
+
+    const { base, explode } = parts;
+    parts.bolt.position.x = THREE.MathUtils.lerp(base.boltX, explode.boltX, boltP);
+    parts.washer1.position.x = THREE.MathUtils.lerp(base.w1X, explode.w1X, washP);
+    parts.washer2.position.x = THREE.MathUtils.lerp(base.w2X, explode.w2X, washP);
+    parts.nut.position.x = THREE.MathUtils.lerp(base.nutX, explode.nutX, nutP);
+    parts.nut.rotation.x = nutSpin;
+
+    // Gentle mechanical CAD turntable sway
+    const sway = Math.sin(performance.now() * 0.0007) * 0.24;
+    miniCam.position.set(Math.sin(sway) * 5.8, 1.85, Math.cos(sway) * 5.8);
+    miniCam.lookAt(0.15, 0, 0);
+    miniRenderer.render(miniScene, miniCam);
+  }
+
+  return { show, hide, update, resize };
+})();
+
+function clearSelection() {
+  if (selectedObj) {
+    const rec = partRecords.get(selectedObj);
+    if (rec && selectedObj.material.emissive) {
+      selectedObj.material.emissive.copy(rec.origEmissive);
+      selectedObj.material.emissiveIntensity = 0;
+    }
+  }
+  selectedObj = null;
+  floatMoveActive = false;
+  floatUi.classList.remove('visible');
+  BoltCadPreview.hide();
+  document.getElementById('inspector').classList.remove('open');
+}
+
+function selectObject(obj, enableMoveHandle = false) {
+  if (selectedObj === obj) {
+    if (enableMoveHandle) floatMoveActive = true;
+    syncFloatUiVisibility();
+    return;
+  }
+  clearSelection();
+  if (!obj) return;
+  selectedObj = obj;
+  floatMoveActive = enableMoveHandle;
+  const rec = partRecords.get(obj);
+  const isBolt = rec?.meta?.kind === 'bolt';
+  if (obj.material.emissive) {
+    obj.material.emissive.setHex(isBolt ? 0xf59e0b : 0x38bdf8);
+    obj.material.emissiveIntensity = isBolt ? 0.55 : 0.32;
+  }
+  renderInspector(rec);
+  syncFloatUiVisibility();
+}
+
+function renderInspector(rec) {
+  const m = rec.meta;
+  const badge = document.getElementById('insp-badge');
+  const title = document.getElementById('insp-title');
+  const role = document.getElementById('insp-role');
+  const gridEl = document.getElementById('insp-grid');
+  badge.className = 'insp-badge';
+  if (!m) {
+    BoltCadPreview.hide();
+    badge.textContent = 'PARÇA'; title.textContent = rec.name; role.textContent = 'Çelik Eleman'; gridEl.innerHTML = '';
+  } else if (m.kind === 'bolt') {
+    badge.classList.add('bolt'); badge.textContent = '🔩 CIVATA BAĞLANTISI'; title.textContent = m.mark; role.textContent = m.role;
+    const b = m.bolt;
+    gridEl.innerHTML = `
+      <div class="kv"><div class="kv-k">Çap & Boy</div><div class="kv-v">M${b.diameterMm} × ${b.lengthMm} mm</div></div>
+      <div class="kv"><div class="kv-k">Bu Bağlantıda Adet</div><div class="kv-v">${b.count} adet</div></div>
+      <div class="kv full"><div class="kv-k">Bağladığı Assembly'ler</div><div class="kv-v">${b.connects.join('  ↔  ')}</div></div>
+      <div class="kv full"><div class="kv-k">Standart / Tip</div><div class="kv-v">${b.standard}</div></div>
+      <div class="kv full"><div class="kv-k">Kaplama / Malzeme</div><div class="kv-v">${b.coating}</div></div>
+      <div class="kv full" id="kv-disp" style="display:none"><div class="kv-k">Sürükleme Mesafesi</div><div class="kv-v" id="kv-disp-val">0 mm</div></div>`;
+    document.getElementById('inspector').classList.add('open');
+    BoltCadPreview.show(b);
+  } else {
+    BoltCadPreview.hide();
+    if (m.kind === 'roof_plate') badge.classList.add('roof');
+    badge.textContent = m.kind === 'roof_plate' ? '🔴 TAVAN KAYNAK PLAKASI' : `KAYNAKLI ASSEMBLY · ADIM ${m.phase}`;
+    title.textContent = m.mark; role.textContent = m.role;
+    const sp = m.subParts || { beams: 0, plates: 0 };
+    const sz = m.sizeMm ? `${m.sizeMm[0]} × ${m.sizeMm[1]} × ${m.sizeMm[2]} mm` : '-';
+    gridEl.innerHTML = `
+      <div class="kv"><div class="kv-k">Profil / Plaka</div><div class="kv-v">${sp.beams} profil · ${sp.plates} kaynaklı plaka</div></div>
+      <div class="kv"><div class="kv-k">Boyut (X×Y×Z)</div><div class="kv-v">${sz}</div></div>
+      <div class="kv full"><div class="kv-k">Malzeme & Kaplama</div><div class="kv-v">${m.material}</div></div>
+      ${m.profiles && m.profiles.length ? `<div class="kv full"><div class="kv-k">Kesitler</div><div class="kv-v">${m.profiles.join(', ')}</div></div>` : ''}
+      <div class="kv full" id="kv-disp" style="display:none"><div class="kv-k">Sürükleme Mesafesi</div><div class="kv-v" id="kv-disp-val">0 mm</div></div>`;
+  }
+  updateDisplacementDisplay(rec);
+  document.getElementById('inspector').classList.add('open');
+}
+
+function updateDisplacementDisplay(rec) {
+  const el = document.getElementById('kv-disp');
+  const val = document.getElementById('kv-disp-val');
+  if (!el || !val) return;
+  const u = rec.userOffset;
+  if (u.lengthSq() > 1e-5) {
+    el.style.display = 'block';
+    val.textContent = `ΔX: ${Math.round(u.x*1000)} mm · ΔY: ${Math.round(u.y*1000)} mm · ΔZ: ${Math.round(u.z*1000)} mm`;
+  } else { el.style.display = 'none'; }
+}
+
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+let downPos = { x: 0, y: 0 };
+let lastTapTime = 0;
+let lastTapObj = null;
+
+function setPointerFromEvent(e) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+}
+
+// Dragging via minimal floating move handle
+floatHandle.addEventListener('pointerdown', (e) => {
+  if (!selectedObj) return;
+  e.stopPropagation();
+  e.preventDefault();
+  isDraggingPart = true;
+  floatHandle.classList.add('dragging');
+  floatHandle.setPointerCapture(e.pointerId);
+  orbit.enabled = false;
+  mountAnims.delete(selectedObj);
+
+  _tmpBox.setFromObject(selectedObj);
+  const center = _tmpBox.getCenter(new THREE.Vector3());
+  const camDir = new THREE.Vector3();
+  camera.getWorldDirection(camDir);
+  dragPlane.setFromNormalAndCoplanarPoint(camDir, center);
+
+  setPointerFromEvent(e);
+  raycaster.setFromCamera(pointer, camera);
+  if (!raycaster.ray.intersectPlane(dragPlane, dragStartWorld)) {
+    dragStartWorld.copy(center);
+  }
+  const rec = partRecords.get(selectedObj);
+  dragStartOffset.copy(rec.userOffset);
+});
+
+floatHandle.addEventListener('pointermove', (e) => {
+  if (!isDraggingPart || !selectedObj) return;
+  e.stopPropagation();
+  setPointerFromEvent(e);
+  raycaster.setFromCamera(pointer, camera);
+  if (raycaster.ray.intersectPlane(dragPlane, dragHitPoint)) {
+    const rec = partRecords.get(selectedObj);
+    const delta = dragHitPoint.clone().sub(dragStartWorld);
+    rec.userOffset.copy(dragStartOffset).add(delta);
+    selectedObj.position.copy(rec.basePos).add(rec.currentExplodeOffset).add(rec.userOffset);
+    updateDisplacementDisplay(rec);
+    syncFloatUiVisibility();
+  }
+});
+
+const endPartDrag = (e) => {
+  if (!isDraggingPart) return;
+  isDraggingPart = false;
+  floatHandle.classList.remove('dragging');
+  try { floatHandle.releasePointerCapture(e.pointerId); } catch (_) {}
+  orbit.enabled = true;
+  syncFloatUiVisibility();
+};
+floatHandle.addEventListener('pointerup', endPartDrag);
+floatHandle.addEventListener('pointercancel', endPartDrag);
+
+floatMountBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (selectedObj) smoothMountObject(selectedObj);
+});
+
+renderer.domElement.addEventListener('pointerdown', (e) => { downPos = { x: e.clientX, y: e.clientY }; });
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (isDraggingPart) return;
+  if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 7) return;
+  setPointerFromEvent(e);
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects(allClickable.filter(o => o.visible), false);
+  if (hits.length > 0) {
+    let chosen = hits[0].object;
+    const firstDist = hits[0].distance;
+    for (const h of hits) {
+      if (h.distance - firstDist > 0.25) break;
+      if (partRecords.get(h.object)?.meta?.kind === 'bolt') { chosen = h.object; break; }
+    }
+    const now = performance.now();
+    const isDoubleTap = (chosen === lastTapObj && (now - lastTapTime) < 360);
+    lastTapTime = now;
+    lastTapObj = chosen;
+    if (isDoubleTap) {
+      selectObject(chosen, true);
+    } else {
+      selectObject(chosen, false);
+    }
+  } else {
+    lastTapObj = null;
+    clearSelection();
+  }
+});
+
+function applyPositions() {
+  for (const [obj, rec] of partRecords.entries()) {
+    rec.currentExplodeOffset.copy(rec.explodeVec).multiplyScalar(explodeAmount);
+    obj.position.copy(rec.basePos).add(rec.currentExplodeOffset).add(rec.userOffset);
+  }
+}
+
+document.getElementById('explode-slider').addEventListener('input', (e) => {
+  playingSeq = false;
+  document.getElementById('btn-play-seq').textContent = '▶ Çelik Montajını Oynat';
+  explodeAmount = Number(e.target.value) / 100;
+  document.getElementById('explode-val').textContent = `${e.target.value}%`;
+  applyPositions();
+});
+document.getElementById('btn-play-seq').addEventListener('click', () => {
+  playingSlideSeq = false;
+  document.getElementById('btn-play-slide').textContent = '▶ Kaydırak Montajını Oynat';
+  document.getElementById('seq-banner').classList.remove('visible');
+  playingSeq = !playingSeq;
+  if (playingSeq) { seqProgress = 0; document.getElementById('btn-play-seq').textContent = '⏸ Duraklat'; }
+  else { document.getElementById('btn-play-seq').textContent = '▶ Çelik Montajını Oynat'; }
+});
+
+function setSiliconeArc(sr, frac, compressed = false) {
+  if (frac <= 0.01) {
+    sr.mesh.visible = false;
+    sr.nozzle.visible = false;
+    return;
+  }
+  sr.mesh.visible = true;
+  const clamped = Math.min(1, frac);
+  const steps = Math.max(4, Math.round(clamped * 48));
+  const beadR = compressed ? 0.0065 : 0.0095;
+  const stateKey = steps * 2 + (compressed ? 1 : 0);
+  if (stateKey !== sr.lastArcSteps) {
+    sr.lastArcSteps = stateKey;
+    sr.mesh.geometry.dispose();
+    sr.mesh.geometry = new THREE.TorusGeometry(sr.rad, beadR, 10, steps, Math.PI * 2 * clamped);
+  }
+  if (clamped < 0.99) {
+    sr.nozzle.visible = true;
+    const ang = Math.PI * 2 * clamped;
+    sr.nozzle.position.set(Math.cos(ang) * sr.rad, Math.sin(ang) * sr.rad, 0);
+    // Aim cartridge radially outward & trailing slightly behind the extrusion direction
+    sr.nozzle.rotation.set(0, 0, ang - Math.PI / 2);
+  } else {
+    sr.nozzle.visible = false;
+  }
+}
+
+document.getElementById('btn-play-slide').addEventListener('click', () => {
+  playingSeq = false;
+  document.getElementById('btn-play-seq').textContent = '▶ Çelik Montajını Oynat';
+  playingSlideSeq = !playingSlideSeq;
+  const banner = document.getElementById('seq-banner');
+  if (playingSlideSeq) {
+    slideSeqTime = 0;
+    layerState.slide = true;
+    const slideTog = document.querySelector('[data-layer="slide"]');
+    if (slideTog) slideTog.classList.add('on');
+    explodeAmount = 0; document.getElementById('explode-slider').value = 0; document.getElementById('explode-val').textContent = '0%';
+    for (const [obj, rec] of partRecords.entries()) {
+      const k = rec.meta?.kind;
+      if (k === 'slide') obj.visible = false;
+      else if (k === 'env_pool') obj.visible = layerState.env_pool;
+      else if (k === 'env_roof') obj.visible = layerState.env_roof;
+      else obj.visible = true;
+    }
+    for (const sr of siliconeRings) setSiliconeArc(sr, 0);
+    document.getElementById('btn-play-slide').textContent = '⏸ Kaydırak Montajını Duraklat';
+    banner.classList.add('visible');
+  } else {
+    document.getElementById('btn-play-slide').textContent = '▶ Kaydırak Montajını Oynat';
+    banner.classList.remove('visible');
+  }
+});
+
+document.getElementById('btn-reset-all').addEventListener('click', () => {
+  playingSeq = false; document.getElementById('btn-play-seq').textContent = '▶ Çelik Montajını Oynat';
+  playingSlideSeq = false; document.getElementById('btn-play-slide').textContent = '▶ Kaydırak Montajını Oynat';
+  document.getElementById('seq-banner').classList.remove('visible');
+  explodeAmount = 0; document.getElementById('explode-slider').value = 0; document.getElementById('explode-val').textContent = '0%';
+  mountAnims.clear();
+  for (const sr of siliconeRings) setSiliconeArc(sr, 0);
+  for (const [obj, rec] of partRecords.entries()) {
+    const k = rec.meta?.kind;
+    if (k === 'slide') obj.visible = layerState.slide;
+    else if (k === 'env_pool') obj.visible = layerState.env_pool;
+    else if (k === 'env_roof') obj.visible = layerState.env_roof;
+    else obj.visible = true;
+    rec.userOffset.set(0, 0, 0);
+  }
+  setFilter('all'); applyPositions();
+  if (selectedObj) { updateDisplacementDisplay(partRecords.get(selectedObj)); syncFloatUiVisibility(); }
+});
+
+// Clean Menu Tabs
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.onclick = () => {
+    const t = btn.dataset.tab;
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
+    document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.dataset.pane === t));
+  };
+});
+
+// Layer visibility toggles (Slide, Pool, Roof)
+document.querySelectorAll('[data-layer]').forEach(row => {
+  row.onclick = () => {
+    const lk = row.dataset.layer;
+    layerState[lk] = !layerState[lk];
+    row.classList.toggle('on', layerState[lk]);
+    for (const [obj, rec] of partRecords.entries()) {
+      if (rec.meta?.kind === lk) obj.visible = layerState[lk];
+    }
+    if (lk === 'slide' && !layerState.slide) {
+      for (const sr of siliconeRings) { sr.mesh.visible = false; sr.nozzle.visible = false; }
+    }
+  };
+});
+
+function setMode(mode) {
+  currentMode = mode;
+  document.getElementById('toggle-walk').classList.toggle('on', mode === 'walk');
+  document.getElementById('walk-pad').classList.toggle('visible', mode === 'walk');
+  orbit.enabled = true;
+  if (mode === 'walk') {
+    document.getElementById('hint-bar').textContent = 'Yürüyüş modu: W A S D veya sol alt kol ile yürü, Q/E ile yüksel/in';
+  } else {
+    document.getElementById('hint-bar').textContent = 'Tıkla: özellik · Çift tıkla: ayır · Ayrılan parçaya tıkla: Monte Et';
+  }
+}
+document.getElementById('toggle-walk').onclick = () => setMode(currentMode === 'walk' ? 'orbit' : 'walk');
+document.getElementById('insp-close').onclick = clearSelection;
+document.getElementById('insp-move').onclick = () => {
+  if (selectedObj) { floatMoveActive = true; syncFloatUiVisibility(); }
+};
+document.getElementById('insp-focus').onclick = () => {
+  if (!selectedObj) return;
+  const b = new THREE.Box3().setFromObject(selectedObj);
+  const c = b.getCenter(new THREE.Vector3());
+  const sz = Math.max(b.getSize(new THREE.Vector3()).length(), 0.45);
+  const dir = camera.position.clone().sub(orbit.target).normalize();
+  flyCamera(c.clone().add(dir.multiplyScalar(sz * 1.9)), c);
+};
+document.getElementById('insp-reset').onclick = () => {
+  if (selectedObj) smoothMountObject(selectedObj);
+};
+document.getElementById('insp-hide').onclick = () => { if (!selectedObj) return; selectedObj.visible = false; clearSelection(); };
+
+// ---------- Mobile & Desktop Fullscreen Toggle ----------
+function enterFullscreen() {
+  document.body.classList.add('zen-fullscreen');
+  const el = document.documentElement;
+  if (el.requestFullscreen) {
+    el.requestFullscreen().catch(() => {});
+  } else if (el.webkitRequestFullscreen) {
+    try { el.webkitRequestFullscreen(); } catch (_) {}
+  }
+}
+function exitFullscreen() {
+  document.body.classList.remove('zen-fullscreen');
+  if (document.fullscreenElement && document.exitFullscreen) {
+    document.exitFullscreen().catch(() => {});
+  } else if (document.webkitFullscreenElement && document.webkitExitFullscreen) {
+    try { document.webkitExitFullscreen(); } catch (_) {}
+  }
+}
+document.getElementById('btn-fullscreen').onclick = () => {
+  if (document.body.classList.contains('zen-fullscreen') || document.fullscreenElement) exitFullscreen();
+  else enterFullscreen();
+};
+document.getElementById('zen-exit').onclick = exitFullscreen;
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement) document.body.classList.remove('zen-fullscreen');
+  onViewportResize();
+});
+
+document.querySelectorAll('[data-view]').forEach(btn => {
+  btn.onclick = () => {
+    const b = window.__BOUNDS; if (!b) return; const c = b.center; const v = btn.dataset.view;
+    const maxDim = Math.max(b.size.x, b.size.y, b.size.z);
+    if (v === 'overview') flyCamera(new THREE.Vector3(c.x + Math.max(b.size.x * 1.05, maxDim * 0.88), c.y + b.size.y * 0.25, c.z + Math.max(b.size.z * 1.15, maxDim * 0.98)), c);
+    else if (v === 'floor') flyCamera(new THREE.Vector3(c.x + 6.5, 1.7, c.z + 7.2), new THREE.Vector3(c.x, 2.2, c.z));
+    else if (v === 'platform') flyCamera(new THREE.Vector3(c.x + 1.4, 4.9, c.z + 2.8), new THREE.Vector3(c.x - 1.2, 4.3, c.z - 1.5));
+    else if (v === 'roof') flyCamera(new THREE.Vector3(c.x + 4.5, b.box.max.y + 1.8, c.z + 5.0), new THREE.Vector3(c.x, b.box.max.y - 0.5, c.z));
+    else if (v === 'bolts') {
+      let targetBolt = null;
+      for (const [obj, rec] of partRecords.entries()) {
+        if (rec.meta?.kind === 'bolt' && rec.meta.bolt.diameterMm >= 16) { targetBolt = obj; if (rec.meta.bolt.count >= 4) break; }
+      }
+      if (targetBolt) {
+        const bb = new THREE.Box3().setFromObject(targetBolt);
+        const bc = bb.getCenter(new THREE.Vector3());
+        flyCamera(bc.clone().add(new THREE.Vector3(0.65, 0.38, 0.72)), bc);
+        selectObject(targetBolt, false);
+      }
+    }
+  };
+});
+
+function setFilter(f) {
+  currentFilter = f;
+  for (const [obj, rec] of partRecords.entries()) {
+    obj.material.transparent = rec.origTransparent;
+    obj.material.opacity = rec.origOpacity;
+    obj.material.depthWrite = !rec.origTransparent;
+  }
+}
+
+const searchBox = document.getElementById('search-box');
+const searchResults = document.getElementById('search-results');
+searchBox.addEventListener('input', () => {
+  const q = searchBox.value.trim().toLowerCase();
+  searchResults.innerHTML = '';
+  if (!q) return;
+  let found = 0;
+  for (const [obj, rec] of partRecords.entries()) {
+    const m = rec.meta;
+    const hay = `${rec.name} ${m?.mark || ''} ${m?.role || ''} ${m?.bolt ? 'm'+m.bolt.diameterMm+'x'+m.bolt.lengthMm+' '+m.bolt.connects.join(' ') : ''}`.toLowerCase();
+    if (hay.includes(q)) {
+      const div = document.createElement('div');
+      div.className = 'search-item';
+      const isBolt = m?.kind === 'bolt';
+      div.innerHTML = `<span>${m?.mark || rec.name}</span><span class="${isBolt ? 'tag-bolt' : 'tag-asm'}">${isBolt ? (m.bolt.count+'x') : 'ASM'}</span>`;
+      div.onclick = () => {
+        selectObject(obj, false);
+        const bb = new THREE.Box3().setFromObject(obj);
+        const bc = bb.getCenter(new THREE.Vector3());
+        const sz = Math.max(bb.getSize(new THREE.Vector3()).length(), 0.55);
+        flyCamera(bc.clone().add(new THREE.Vector3(sz * 1.4, sz * 0.8, sz * 1.4)), bc);
+      };
+      searchResults.appendChild(div);
+      if (++found >= 18) break;
+    }
+  }
+});
+
+document.getElementById('btn-drawer-toggle').onclick = () => {
+  const open = document.getElementById('drawer').classList.toggle('collapsed');
+  document.getElementById('btn-drawer-toggle').classList.toggle('active', !open);
+};
+document.getElementById('btn-proj-modal').onclick = () => document.getElementById('proj-modal').classList.add('open');
+document.getElementById('proj-modal-close').onclick = () => document.getElementById('proj-modal').classList.remove('open');
+
+const keys = {};
+window.addEventListener('keydown', e => { keys[e.code] = true; });
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+const joy = { active: false, dx: 0, dy: 0, elev: 0 };
+const joyBase = document.getElementById('joy-base');
+const joyKnob = document.getElementById('joy-knob');
+joyBase.addEventListener('pointerdown', (e) => { joy.active = true; joyBase.setPointerCapture(e.pointerId); updateJoy(e); });
+joyBase.addEventListener('pointermove', (e) => { if (joy.active) updateJoy(e); });
+joyBase.addEventListener('pointerup', () => { joy.active = false; joy.dx = 0; joy.dy = 0; joyKnob.style.left = '32px'; joyKnob.style.top = '32px'; });
+function updateJoy(e) {
+  const r = joyBase.getBoundingClientRect();
+  let x = (e.clientX - r.left - r.width / 2) / (r.width / 2);
+  let y = (e.clientY - r.top - r.height / 2) / (r.height / 2);
+  const len = Math.hypot(x, y); if (len > 1) { x /= len; y /= len; }
+  joy.dx = x; joy.dy = y;
+  joyKnob.style.left = `${32 + x * 32}px`; joyKnob.style.top = `${32 + y * 32}px`;
+}
+document.getElementById('elev-up').addEventListener('pointerdown', () => joy.elev = 1);
+document.getElementById('elev-up').addEventListener('pointerup', () => joy.elev = 0);
+document.getElementById('elev-down').addEventListener('pointerdown', () => joy.elev = -1);
+document.getElementById('elev-down').addEventListener('pointerup', () => joy.elev = 0);
+
+let lastT = performance.now();
+function animate(now) {
+  requestAnimationFrame(animate);
+  const dt = Math.min((now - lastT) / 1000, 0.05); lastT = now;
+  if (camAnim) {
+    const p = Math.min(1, (now - camAnim.t0) / camAnim.dur);
+    const ease = 1 - Math.pow(1 - p, 3);
+    camera.position.lerpVectors(camAnim.startPos, camAnim.endPos, ease);
+    orbit.target.lerpVectors(camAnim.startTgt, camAnim.endTgt, ease);
+    if (p >= 1) camAnim = null;
+  }
+  if (playingSeq) {
+    seqProgress += dt * 0.55;
+    if (seqProgress >= 6.8) { seqProgress = 6.8; playingSeq = false; document.getElementById('btn-play-seq').textContent = '▶ Çelik Montajını Oynat'; }
+    for (const [obj, rec] of partRecords.entries()) {
+      const ph = rec.meta?.phase ?? 4;
+      if (ph === 0) { obj.visible = true; continue; }
+      const localP = Math.max(0, Math.min(1, seqProgress - (ph - 1)));
+      const ease = 1 - Math.pow(1 - localP, 3);
+      obj.visible = localP > 0.01;
+      rec.currentExplodeOffset.copy(rec.explodeVec).multiplyScalar(1 - ease);
+      obj.position.copy(rec.basePos).add(rec.currentExplodeOffset).add(rec.userOffset);
+    }
+  }
+  if (playingSlideSeq && slideList.length > 0) {
+    // Realistic sequence per segment (1.45s):
+    // 1) For i > 0: 0..0.72s silicone cartridge applies glossy white bead onto the open flange lip
+    // 2) 0.72..1.45s next slide segment glides smoothly into the wet silicone flange & compresses the seal
+    const segDur = 1.45;
+    slideSeqTime += dt;
+    const totalDur = slideList.length * segDur;
+    const bannerText = document.getElementById('seq-banner-text');
+    const seqDot = document.getElementById('seq-dot');
+
+    for (let i = 0; i < slideList.length; i++) {
+      const { obj, rec } = slideList[i];
+      const tLocal = slideSeqTime - i * segDur;
+      if (i === 0) {
+        if (tLocal <= 0) {
+          obj.visible = false;
+        } else {
+          obj.visible = true;
+          const dropP = Math.min(1, tLocal / 0.85);
+          const ease = 1 - Math.pow(1 - dropP, 3);
+          rec.currentExplodeOffset.set(rec.explodeVec.x * 0.35, 1.15, rec.explodeVec.z * 0.35).multiplyScalar(1 - ease);
+          obj.position.copy(rec.basePos).add(rec.currentExplodeOffset).add(rec.userOffset);
+        }
+      } else {
+        const sr = siliconeRings[i - 1];
+        if (tLocal <= 0) {
+          obj.visible = false;
+          if (sr) setSiliconeArc(sr, 0, false);
+        } else if (tLocal < 0.72) {
+          // Step A: Silicone bead applied onto open flange before next segment arrives
+          obj.visible = false;
+          if (sr) setSiliconeArc(sr, tLocal / 0.72, false);
+        } else {
+          // Step B: Next segment glides smoothly onto the freshly siliconed flange
+          obj.visible = true;
+          const dropP = Math.min(1, (tLocal - 0.72) / 0.68);
+          const ease = 1 - Math.pow(1 - dropP, 3);
+          rec.currentExplodeOffset.set(rec.explodeVec.x * 0.35, 1.15, rec.explodeVec.z * 0.35).multiplyScalar(1 - ease);
+          obj.position.copy(rec.basePos).add(rec.currentExplodeOffset).add(rec.userOffset);
+          if (sr) setSiliconeArc(sr, 1, dropP > 0.88);
+        }
+      }
+    }
+
+    const activeIdx = Math.min(slideList.length - 1, Math.floor(slideSeqTime / segDur));
+    const inSegT = slideSeqTime - activeIdx * segDur;
+    if (activeIdx > 0 && inSegT < 0.72) {
+      seqDot.classList.add('silicone');
+      bannerText.textContent = `Flanş #${activeIdx} · Beyaz Silikon Çekiliyor...`;
+    } else {
+      seqDot.classList.remove('silicone');
+      bannerText.textContent = `Kaydırak Parçası #${String(activeIdx + 1).padStart(2, '0')} / ${slideList.length} Oturtuluyor`;
+    }
+
+    if (slideSeqTime >= totalDur + 0.4) {
+      playingSlideSeq = false;
+      document.getElementById('btn-play-slide').textContent = '▶ Kaydırak Montajını Tekrar Oynat';
+      seqDot.classList.remove('silicone');
+      bannerText.textContent = `Tamamlandı · ${slideList.length} Parça & ${siliconeRings.length} Silikon Derz`;
+      setTimeout(() => { if (!playingSlideSeq) document.getElementById('seq-banner').classList.remove('visible'); }, 2400);
+    }
+  }
+  if (currentMode === 'walk') {
+    const speed = 3.8 * dt;
+    const fwd = new THREE.Vector3(); camera.getWorldDirection(fwd); fwd.y = 0; fwd.normalize();
+    const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
+    const move = new THREE.Vector3();
+    if (keys['KeyW'] || keys['ArrowUp']) move.add(fwd);
+    if (keys['KeyS'] || keys['ArrowDown']) move.sub(fwd);
+    if (keys['KeyD'] || keys['ArrowRight']) move.add(right);
+    if (keys['KeyA'] || keys['ArrowLeft']) move.sub(right);
+    if (keys['KeyE']) move.y += 1; if (keys['KeyQ']) move.y -= 1;
+    if (joy.active) { move.addScaledVector(fwd, -joy.dy); move.addScaledVector(right, joy.dx); }
+    if (joy.elev !== 0) move.y += joy.elev;
+    if (move.lengthSq() > 0.0001) { move.multiplyScalar(speed); camera.position.add(move); orbit.target.add(move); }
+  }
+  if (mountAnims.size > 0) {
+    for (const [obj, anim] of mountAnims.entries()) {
+      const p = Math.min(1, (now - anim.t0) / anim.dur);
+      const ease = 1 - Math.pow(1 - p, 3);
+      const rec = partRecords.get(obj);
+      if (rec) {
+        rec.userOffset.copy(anim.startOffset).multiplyScalar(1 - ease);
+        obj.position.copy(rec.basePos).add(rec.currentExplodeOffset).add(rec.userOffset);
+        if (obj === selectedObj) updateDisplacementDisplay(rec);
+      }
+      if (p >= 1) {
+        if (rec) rec.userOffset.set(0, 0, 0);
+        mountAnims.delete(obj);
+        if (obj === selectedObj) syncFloatUiVisibility();
+      }
+    }
+  }
+  orbit.update();
+  updateFloatUiScreenPos();
+  BoltCadPreview.update(dt);
+  renderer.render(scene, camera);
+}
+function onViewportResize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+  BoltCadPreview.resize();
+}
+window.addEventListener('resize', onViewportResize);
+if (window.visualViewport) window.visualViewport.addEventListener('resize', onViewportResize);
+initApp();
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>

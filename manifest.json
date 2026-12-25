@@ -1,0 +1,9 @@
+{
+  "name": "Steel 3D — İnteraktif Montaj & Cıvata Görüntüleyici",
+  "short_name": "Steel 3D",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#11161d",
+  "theme_color": "#11161d",
+  "description": "Advance Steel RAL 9001 kaynaklı assembly ve cıvata inceleme uygulaması"
+}
